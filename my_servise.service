@@ -1,0 +1,19 @@
+[Unit]
+Description=My ROS2 Laser Analysis System
+After=multi-user.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=iise
+WorkingDirectory=/home/iise/
+ExecStart=/home/iise/run.sh
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+Environment=DISPLAY=:0
+Environment=XAUTHORITY=/home/iise/.Xauthority
+
+[Install]
+WantedBy=multi-user.target
