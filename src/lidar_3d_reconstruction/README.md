@@ -116,7 +116,7 @@ z' = -x * sin(b)
 
 ```bash
 cd ~/Desktop/Area_calculate
-colcon build
+colcon build --packages-select lidar_3d_reconstruction
 source install/setup.bash
 ```
 

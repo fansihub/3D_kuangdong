@@ -80,6 +80,9 @@ class ServoSweepNode(Node):
             return
 
         self.gpio = GPIO
+
+        GPIO.setwarnings(False)
+
         mode = self.gpio_mode.upper()
         if mode == 'BOARD':
             GPIO.setmode(GPIO.BOARD)
@@ -89,7 +92,15 @@ class ServoSweepNode(Node):
             raise ValueError('gpio_mode must be BOARD or BCM')
 
         self.pwm = GPIO.PWM(self.pwm_pin, int(round(self.pwm_frequency_hz)))
-        self.pwm.start(self._angle_to_duty(self.current_angle_deg))
+
+        # 先用和测试程序一样的初始 duty
+        self.pwm.ChangeDutyCycle(25)
+        self.pwm.start(25)
+
+        self.get_logger().info(
+            'PWM initialized on pin %d, freq %.1f Hz, start duty 25%%'
+            % (self.pwm_pin, self.pwm_frequency_hz)
+        )
 
     def _angle_to_duty(self, reconstruction_angle_deg):
         command_angle = self.servo_command_center_deg + reconstruction_angle_deg
@@ -116,17 +127,21 @@ class ServoSweepNode(Node):
         self.angle_pub.publish(msg)
 
     def timer_callback(self):
-        self._write_servo_angle(self.current_angle_deg)
+        if not hasattr(self, 'test_duty'):
+            self.test_duty = 25.0
+            self.test_incr = 5.0
 
-        next_angle = self.current_angle_deg + self.direction * self.step_deg
-        if next_angle >= self.max_angle_deg:
-            next_angle = self.max_angle_deg
-            self.direction = -1.0
-        elif next_angle <= self.min_angle_deg:
-            next_angle = self.min_angle_deg
-            self.direction = 1.0
+        if self.pwm is not None:
+            self.pwm.ChangeDutyCycle(self.test_duty)
 
-        self.current_angle_deg = next_angle
+        self.get_logger().info('PWM duty=%.1f%%' % self.test_duty)
+
+        if self.test_duty >= 100:
+            self.test_incr = -5.0
+        elif self.test_duty <= 0:
+            self.test_incr = 5.0
+
+        self.test_duty += self.test_incr
 
     def shutdown_pwm(self):
         if self.center_on_shutdown:
