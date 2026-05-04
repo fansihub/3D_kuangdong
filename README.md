@@ -5,6 +5,11 @@
 本工程是一个基于 ROS2 的激光雷达建图与面积分析工程。启动后会依次运行雷达驱动、
 激光数据过滤、Cartographer 建图、地图分析以及 Qt 图形界面节点。
 
+工程中另有一个独立的三维点云重建包 `lidar_3d_reconstruction`，用于“二维激光雷达
++ 一轴舵机”的三维点云扫描，并在 RViz 中显示 `/lidar_3d/points`。详细说明见：
+
+[src/lidar_3d_reconstruction/README.md](src/lidar_3d_reconstruction/README.md)
+
 主要启动方式为：
 
 - `area_calculate.launch.py`：推荐方式，使用一个 ROS2 launch 文件启动整个工程。
@@ -21,6 +26,7 @@ Area_calculate/
 │   ├── sllidar_ros2/          # 思岚雷达 ROS2 驱动
 │   ├── scan_filter/           # 激光扫描数据过滤节点
 │   ├── cartographer_ldlidar/  # Cartographer 激光建图配置和总启动 launch
+│   ├── lidar_3d_reconstruction/ # 二维雷达 + 舵机三维点云重建
 │   ├── map_analyzer/          # 地图分析节点
 │   └── qt_ros2_gui/           # Qt 图形界面节点
 ├── xfce.sh                    # XFCE 环境启动脚本
