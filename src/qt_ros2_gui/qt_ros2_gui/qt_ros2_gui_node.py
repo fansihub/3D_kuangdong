@@ -646,9 +646,8 @@ height: {height}
         self.effect_p_edit.setText(f"{value}")
 
     def update_map(self, map_msg):
-        """仅当地图更新开关开启时更新地图"""
-        if self.map_update_enabled:
-            self.map_widget.set_map_data(map_msg)
+        """收到地图数据后更新地图显示"""
+        self.map_widget.set_map_data(map_msg)
 
     def closeEvent(self, event):
         """窗口关闭事件"""
