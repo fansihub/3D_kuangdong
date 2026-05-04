@@ -77,7 +77,7 @@ class ROS2NodeThread(QThread):
         #  系统运行状态（用于同步界面显示）
         self.system_running = False
 
-        self.node.get_logger().info("Qt ROS2 GUI Node started! (Full Screen + Adaptive + Params + Export)")
+        self.node.get_logger().info("Qt ROS2 GUI Node started! (Windowed + Adaptive + Params + Export)")
         # 发布默认阈值
         self.publish_threshold(0.3)
 
@@ -272,8 +272,8 @@ class ROS2QtGUI(QWidget):
         return int(base_size * scale_factor)
 
     def init_ui(self):
-        self.setWindowTitle('ROS2 Qt Data Monitor (Full Screen Adaptive)')
-        self.showFullScreen()
+        self.setWindowTitle('ROS2 Qt Data Monitor')
+        self.resize(int(self.screen_width * 0.8), int(self.screen_height * 0.8))
         
         # 自适应字体设置
         base_font_size = self.get_adaptive_font_size(12)
@@ -676,4 +676,3 @@ def main(args=None):
 
 if __name__ == '__main__':
     main()
-
