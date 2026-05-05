@@ -1,12 +1,47 @@
 import os
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction, RegisterEventHandler
 from launch.conditions import IfCondition
+from launch.event_handlers import OnShutdown
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+
+
+def cleanup_servo_pwm(context, *args, **kwargs):
+    pwm_pin = int(LaunchConfiguration('pwm_pin').perform(context))
+    pwm_frequency_hz = float(LaunchConfiguration('pwm_frequency_hz').perform(context))
+
+    try:
+        import Hobot.GPIO as GPIO
+    except Exception as exc:
+        print('Cannot initialize Hobot.GPIO during launch shutdown cleanup: %s' % exc)
+        return []
+
+    GPIO.setwarnings(False)
+    pwm = None
+    try:
+        GPIO.setmode(GPIO.BOARD)
+        pwm = GPIO.PWM(pwm_pin, int(round(pwm_frequency_hz)))
+        pwm.start(0)
+        pwm.stop()
+        print('Launch shutdown cleanup stopped PWM on pin %d.' % pwm_pin)
+    except Exception as exc:
+        print('Launch shutdown cleanup could not stop PWM on pin %d: %s' % (pwm_pin, exc))
+    finally:
+        if pwm is not None:
+            try:
+                pwm.stop()
+            except Exception:
+                pass
+        try:
+            GPIO.cleanup()
+        except Exception:
+            pass
+
+    return []
 
 
 def generate_launch_description():
@@ -19,8 +54,15 @@ def generate_launch_description():
     pwm_frequency_hz = LaunchConfiguration('pwm_frequency_hz')
     pulse_min_ms = LaunchConfiguration('pulse_min_ms')
     pulse_max_ms = LaunchConfiguration('pulse_max_ms')
+    control_mode = LaunchConfiguration('control_mode')
+    duty_min_percent = LaunchConfiguration('duty_min_percent')
+    duty_max_percent = LaunchConfiguration('duty_max_percent')
+    duty_center_percent = LaunchConfiguration('duty_center_percent')
+    duty_step_percent = LaunchConfiguration('duty_step_percent')
     min_angle_deg = LaunchConfiguration('min_angle_deg')
     max_angle_deg = LaunchConfiguration('max_angle_deg')
+    calibrated_min_angle_deg = LaunchConfiguration('calibrated_min_angle_deg')
+    calibrated_max_angle_deg = LaunchConfiguration('calibrated_max_angle_deg')
     step_deg = LaunchConfiguration('step_deg')
     step_period_sec = LaunchConfiguration('step_period_sec')
     servo_axis = LaunchConfiguration('servo_axis')
@@ -34,6 +76,8 @@ def generate_launch_description():
     scan_stride = LaunchConfiguration('scan_stride')
     max_points = LaunchConfiguration('max_points')
     dry_run = LaunchConfiguration('dry_run')
+    center_on_shutdown = LaunchConfiguration('center_on_shutdown')
+    disable_pwm_on_shutdown = LaunchConfiguration('disable_pwm_on_shutdown')
     use_rviz = LaunchConfiguration('rviz')
 
     lidar_node = Node(
@@ -71,11 +115,20 @@ def generate_launch_description():
             'pwm_frequency_hz': ParameterValue(pwm_frequency_hz, value_type=float),
             'pulse_min_ms': ParameterValue(pulse_min_ms, value_type=float),
             'pulse_max_ms': ParameterValue(pulse_max_ms, value_type=float),
+            'control_mode': control_mode,
+            'duty_min_percent': ParameterValue(duty_min_percent, value_type=float),
+            'duty_max_percent': ParameterValue(duty_max_percent, value_type=float),
+            'duty_center_percent': ParameterValue(duty_center_percent, value_type=float),
+            'duty_step_percent': ParameterValue(duty_step_percent, value_type=float),
             'min_angle_deg': ParameterValue(min_angle_deg, value_type=float),
             'max_angle_deg': ParameterValue(max_angle_deg, value_type=float),
+            'calibrated_min_angle_deg': ParameterValue(calibrated_min_angle_deg, value_type=float),
+            'calibrated_max_angle_deg': ParameterValue(calibrated_max_angle_deg, value_type=float),
             'step_deg': ParameterValue(step_deg, value_type=float),
             'step_period_sec': ParameterValue(step_period_sec, value_type=float),
             'dry_run': ParameterValue(dry_run, value_type=bool),
+            'center_on_shutdown': ParameterValue(center_on_shutdown, value_type=bool),
+            'disable_pwm_on_shutdown': ParameterValue(disable_pwm_on_shutdown, value_type=bool),
         }],
     )
 
@@ -111,6 +164,12 @@ def generate_launch_description():
         condition=IfCondition(use_rviz),
     )
 
+    servo_pwm_cleanup = RegisterEventHandler(
+        OnShutdown(on_shutdown=[
+            OpaqueFunction(function=cleanup_servo_pwm),
+        ])
+    )
+
     return LaunchDescription([
         DeclareLaunchArgument('serial_port', default_value='/dev/ttyUSB0'),
         DeclareLaunchArgument('serial_baudrate', default_value='115200'),
@@ -119,10 +178,17 @@ def generate_launch_description():
         DeclareLaunchArgument('pwm_frequency_hz', default_value='333.0'),
         DeclareLaunchArgument('pulse_min_ms', default_value='0.52'),
         DeclareLaunchArgument('pulse_max_ms', default_value='2.52'),
-        DeclareLaunchArgument('min_angle_deg', default_value='-45.0'),
-        DeclareLaunchArgument('max_angle_deg', default_value='45.0'),
+        DeclareLaunchArgument('control_mode', default_value='duty'),
+        DeclareLaunchArgument('duty_min_percent', default_value='16.0'),
+        DeclareLaunchArgument('duty_max_percent', default_value='83.0'),
+        DeclareLaunchArgument('duty_center_percent', default_value='50.0'),
+        DeclareLaunchArgument('duty_step_percent', default_value='1.0'),
+        DeclareLaunchArgument('min_angle_deg', default_value='0.0'),
+        DeclareLaunchArgument('max_angle_deg', default_value='270.0'),
+        DeclareLaunchArgument('calibrated_min_angle_deg', default_value='0.0'),
+        DeclareLaunchArgument('calibrated_max_angle_deg', default_value='270.0'),
         DeclareLaunchArgument('step_deg', default_value='1.0'),
-        DeclareLaunchArgument('step_period_sec', default_value='0.08'),
+        DeclareLaunchArgument('step_period_sec', default_value='0.25'),
         DeclareLaunchArgument('servo_axis', default_value='y'),
         DeclareLaunchArgument('invert_servo_angle', default_value='false'),
         DeclareLaunchArgument('servo_angle_offset_deg', default_value='0.0'),
@@ -134,6 +200,8 @@ def generate_launch_description():
         DeclareLaunchArgument('scan_stride', default_value='2'),
         DeclareLaunchArgument('max_points', default_value='250000'),
         DeclareLaunchArgument('dry_run', default_value='false'),
+        DeclareLaunchArgument('center_on_shutdown', default_value='false'),
+        DeclareLaunchArgument('disable_pwm_on_shutdown', default_value='true'),
         DeclareLaunchArgument('rviz', default_value='true'),
 
         lidar_node,
@@ -141,4 +209,5 @@ def generate_launch_description():
         servo_node,
         reconstruction_node,
         rviz_node,
+        servo_pwm_cleanup,
     ])

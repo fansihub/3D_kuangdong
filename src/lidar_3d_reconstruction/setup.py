@@ -30,6 +30,7 @@ setup(
     entry_points={
         'console_scripts': [
             'servo_sweep_node = lidar_3d_reconstruction.servo_sweep_node:main',
+            'servo_pwm_cleanup = lidar_3d_reconstruction.servo_pwm_cleanup:main',
             'scan_to_pointcloud3d_node = lidar_3d_reconstruction.scan_to_pointcloud3d_node:main',
         ],
     },

@@ -46,11 +46,26 @@ pwm.ChangeDutyCycle(duty_cycle)
 
 ```text
 pwm_frequency_hz = 333.0
-pulse_min_ms = 0.52
-pulse_max_ms = 2.52
+control_mode = duty
+duty_min_percent = 16.0
+duty_center_percent = 50.0
+duty_max_percent = 83.0
+duty_step_percent = 1.0
+calibrated_min_angle_deg = 0.0
+calibrated_max_angle_deg = 270.0
 ```
 
-这样 90° 中位对应约 `1.52ms`，即舵机参数表中的 `1520us`。
+这个 duty 扫描范围来自已经验证可正常转动的 `simple_pwm_270servo.py`。节点会把 `16%..83%`
+作为舵机完整行程的校准范围，线性映射为 `0°..270°`。运行时只需要通过
+`min_angle_deg/max_angle_deg` 输入要扫动的实际角度范围，节点会自动换算成对应 duty，
+并发布到 `/servo/angle_deg`，供三维点云
+重建使用。
+
+节点也保留了 `pulse` 控制模式，可使用 `pulse_min_ms/pulse_max_ms` 按脉宽计算 duty。
+但当前默认优先采用已实测正常的 `duty` 模式。
+
+如果需要先给 270° 舵机做中点定位，可以使用 `center` 模式。它会输出 duty 范围中值，
+例如当前 `16%..83%` 的中点按实测设置为 `50%`。
 
 重要：25KG 舵机不要直接从 RDK 40pin 取电驱动。RDK 的 PWM 管脚只接信号线，
 舵机电源应使用独立 5V-8.4V 大电流供电，并且舵机电源 GND 需要和 RDK GND 共地。
@@ -167,35 +182,92 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py pwm_freque
 如果当前 RDK 型号的硬件 PWM 不支持该频率，`Hobot.GPIO.PWM` 可能会初始化失败。
 这种情况下需要确认板卡 PWM 能力，或使用外部舵机驱动模块。
 
-### PWM 脉宽范围
+### PWM duty 扫描范围
 
-当前默认脉宽范围：
+当前默认 duty 范围和测试程序一致：
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py pulse_min_ms:=0.52 pulse_max_ms:=2.52
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  control_mode:=duty \
+  duty_min_percent:=16.0 \
+  duty_center_percent:=50.0 \
+  duty_max_percent:=83.0 \
+  duty_step_percent:=1.0
 ```
 
-这个范围让 90° 中位落在约 `1.52ms`。如果实际舵机行程偏小或撞机械限位，需要先缩小
-扫描角度范围，不要盲目扩大脉宽范围。
+节点会把这个 duty 范围作为完整行程校准。例如默认 `calibrated_min_angle_deg:=0.0`
+和 `calibrated_max_angle_deg:=270.0` 时：
+
+- `16%` 对应 `0°`
+- `50%` 接近机械中点，约 `137°`
+- `83%` 对应 `270°`
+
+如果只想扫其中一段，不要改 `duty_min_percent/duty_max_percent`，直接改
+`min_angle_deg/max_angle_deg`。例如 `35°..235°` 会换算为约 `24.7%..74.3%`，
+不会再输出完整 `16%..83%`。
+
+### 270° 舵机中点定位
+
+中点 `135°`，可以把最小角和最大角设成同一个值：
+
+```bash
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  min_angle_deg:=135.0 \
+  max_angle_deg:=135.0
+```
+
+第一次测试 `±135°` 时建议把 `duty_step_percent` 设小一些，并随时准备断电，避免舵机撞到机械限位。
+
+如果只想扫中间 `35°..235°`，现在命令可以简化为：
+
+```bash
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  min_angle_deg:=35.0 \
+  max_angle_deg:=235.0
+```
+
+如果只想扫中间 `±60°°`，现在命令可以简化为：
+
+```bash
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  min_angle_deg:=75.0 \
+  max_angle_deg:=195.0
+```
+
+
+测试 `±100°` 时建议把 `duty_step_percent` 设小一些，并随时准备断电，避免舵机撞到机械限位。
+
+
+### PWM 脉宽模式
+
+如果后续确认舵机更适合按标准脉宽控制，可以切换到 `pulse` 模式：
+
+```bash
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  control_mode:=pulse \
+  pulse_min_ms:=0.52 \
+  pulse_max_ms:=2.52
+```
 
 ### 扫描角度范围
 
-例如从 -60 度扫到 60 度：
+例如以 270° 舵机中点附近为主，从 `75°` 扫到 `195°`：
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py min_angle_deg:=-60 max_angle_deg:=60
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py min_angle_deg:=75 max_angle_deg:=195
 ```
 
 ### 扫描速度
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py step_deg:=1.0 step_period_sec:=0.08
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py duty_step_percent:=5.0 step_period_sec:=0.25
 ```
 
 含义：
 
-- `step_deg`：每次移动多少度
+- `duty_step_percent`：duty 模式下每次变化多少占空比
 - `step_period_sec`：每次移动的时间间隔
+- `step_deg`：pulse 模式下每次变化多少角度
 
 扫描太快会导致点云层之间错位；扫描太慢会导致重建时间变长。
 
