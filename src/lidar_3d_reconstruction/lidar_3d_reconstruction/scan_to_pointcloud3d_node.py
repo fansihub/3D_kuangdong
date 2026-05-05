@@ -15,7 +15,9 @@ class ScanToPointCloud3DNode(Node):
         super().__init__('scan_to_pointcloud3d_node')
 
         self.declare_parameter('scan_topic', 'scan')
+        self.declare_parameter('angle_source', 'topic')
         self.declare_parameter('angle_topic', 'servo/angle_deg')
+        self.declare_parameter('fixed_angle_deg', 0.0)
         self.declare_parameter('cloud_topic', 'lidar_3d/points')
         self.declare_parameter('frame_id', 'laser_3d_frame')
         self.declare_parameter('servo_axis', 'y')
@@ -31,7 +33,9 @@ class ScanToPointCloud3DNode(Node):
         self.declare_parameter('publish_period_sec', 0.2)
 
         self.scan_topic = str(self.get_parameter('scan_topic').value)
+        self.angle_source = str(self.get_parameter('angle_source').value).lower()
         self.angle_topic = str(self.get_parameter('angle_topic').value)
+        self.fixed_angle_deg = float(self.get_parameter('fixed_angle_deg').value)
         self.cloud_topic = str(self.get_parameter('cloud_topic').value)
         self.frame_id = str(self.get_parameter('frame_id').value)
         self.servo_axis = str(self.get_parameter('servo_axis').value).lower()
@@ -48,17 +52,21 @@ class ScanToPointCloud3DNode(Node):
 
         if self.servo_axis not in ('x', 'y', 'z'):
             raise ValueError('servo_axis must be x, y, or z')
+        if self.angle_source not in ('topic', 'fixed'):
+            raise ValueError('angle_source must be topic or fixed')
 
-        self.latest_servo_angle_deg = None
+        self.latest_angle_deg = None
         self.last_angle_wait_warn_time = 0.0
         self.points = []
 
-        self.angle_sub = self.create_subscription(
-            Float32,
-            self.angle_topic,
-            self.angle_callback,
-            10,
-        )
+        self.angle_sub = None
+        if self.angle_source == 'topic':
+            self.angle_sub = self.create_subscription(
+                Float32,
+                self.angle_topic,
+                self.angle_callback,
+                10,
+            )
         self.scan_sub = self.create_subscription(
             LaserScan,
             self.scan_topic,
@@ -69,22 +77,32 @@ class ScanToPointCloud3DNode(Node):
         self.timer = self.create_timer(self.publish_period_sec, self.publish_cloud)
 
         self.get_logger().info(
-            '3D reconstruction started | scan=%s | angle=%s | cloud=%s | axis=%s | frame=%s'
-            % (self.scan_topic, self.angle_topic, self.cloud_topic, self.servo_axis, self.frame_id)
+            '3D reconstruction started | scan=%s | angle_source=%s | angle_topic=%s | '
+            'fixed_angle=%.1f | cloud=%s | axis=%s | frame=%s'
+            % (
+                self.scan_topic,
+                self.angle_source,
+                self.angle_topic,
+                self.fixed_angle_deg,
+                self.cloud_topic,
+                self.servo_axis,
+                self.frame_id,
+            )
         )
 
     def angle_callback(self, msg):
-        self.latest_servo_angle_deg = float(msg.data)
+        self.latest_angle_deg = float(msg.data)
 
     def scan_callback(self, msg):
-        if self.latest_servo_angle_deg is None:
+        angle_deg = self._get_angle_deg()
+        if angle_deg is None:
             now = self.get_clock().now().nanoseconds * 1e-9
             if now - self.last_angle_wait_warn_time > 3.0:
-                self.get_logger().warn('Waiting for servo angle before accepting LaserScan...')
+                self.get_logger().warn('Waiting for angle topic before accepting LaserScan...')
                 self.last_angle_wait_warn_time = now
             return
 
-        angle_deg = self.latest_servo_angle_deg + self.servo_angle_offset_deg
+        angle_deg += self.servo_angle_offset_deg
         if self.invert_servo_angle:
             angle_deg = -angle_deg
 
@@ -120,6 +138,11 @@ class ScanToPointCloud3DNode(Node):
         self.points.extend(new_points)
         if len(self.points) > self.max_points:
             self.points = self.points[-self.max_points:]
+
+    def _get_angle_deg(self):
+        if self.angle_source == 'fixed':
+            return self.fixed_angle_deg
+        return self.latest_angle_deg
 
     def publish_cloud(self):
         if not self.points:

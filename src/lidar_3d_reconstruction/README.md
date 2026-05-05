@@ -72,24 +72,46 @@ calibrated_max_angle_deg = 270.0
 
 ## 数据流
 
+默认 `mode:=2d` 只启动雷达和 2D RViz：
+
 ```text
 sllidar_node
-  原始 LaserScan: /a1_scan
+  LaserScan: /scan
         |
         v
-scan_filter_node
-  过滤后 LaserScan: /scan
+RViz LaserScan 显示
+```
+
+固定角度点云模式 `mode:=fixed_3d` 不启动舵机，点云节点直接使用 `fixed_angle_deg`：
+
+```text
+sllidar_node
+  LaserScan: /scan
         |
         v
-scan_to_pointcloud3d_node  <---  servo_sweep_node
-  三维点云: /lidar_3d/points       舵机角度: /servo/angle_deg
+scan_to_pointcloud3d_node
+  三维点云: /lidar_3d/points
         |
         v
 RViz PointCloud2 显示
 ```
 
-`lidar_3d_reconstruction.launch.py` 中已经把雷达原始 `scan` 重映射为 `a1_scan`，
-然后由 `scan_filter_node` 输出过滤后的 `/scan`。
+舵机扫描模式 `mode:=servo_3d` 会启动舵机节点，点云节点订阅角度话题：
+
+```text
+sllidar_node
+  LaserScan: /scan
+        |
+        v
+scan_to_pointcloud3d_node  <---  servo_sweep_node
+  三维点云: /lidar_3d/points       角度: /servo/angle_deg
+        |
+        v
+RViz PointCloud2 显示
+```
+
+如果需要启用过滤链路，加 `use_scan_filter:=true`。这时 `sllidar_node` 的原始
+`scan` 会重映射到 `/a1_scan`，再由 `scan_filter_node` 发布过滤后的 `/scan`。
 
 ## 三维重建原理
 
@@ -106,7 +128,8 @@ z = 0
 - `r` 是雷达测距
 - `a` 是二维扫描角度
 
-舵机当前角度记为 `b`。节点会把二维点绕指定轴旋转，例如默认绕 `Y` 轴：
+点云重建角度记为 `b`。角度可以来自 `/servo/angle_deg`，也可以来自固定参数
+`fixed_angle_deg`。节点会把二维点绕指定轴旋转，例如默认绕 `Y` 轴：
 
 ```text
 x' =  x * cos(b)
@@ -114,8 +137,9 @@ y' =  y
 z' = -x * sin(b)
 ```
 
-舵机持续从最小角度扫到最大角度，再反向扫回。每一帧二维扫描都会被转换成一层三维点，
-多层点累积后形成三维点云。
+在舵机模式下，舵机持续从最小角度扫到最大角度，再反向扫回。每一帧二维扫描都会被
+转换成一层三维点，多层点累积后形成三维点云。固定角度模式只使用一个角度，适合在
+不驱动舵机时验证 `/scan` 到 `/lidar_3d/points` 的点云显示链路。
 
 如果实际安装方向不同，可以通过参数调整：
 
@@ -137,9 +161,9 @@ source install/setup.bash
 
 当前工程不建议使用 `--symlink-install`。
 
-## 启动三维点云重建
+## 启动
 
-默认启动雷达、扫描过滤、舵机扫描、点云重建和 RViz：
+默认只启动雷达和 2D RViz，不启动舵机，不生成 3D 点云：
 
 ```bash
 cd ~/Desktop/Area_calculate
@@ -150,13 +174,36 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py
 RViz 中显示的话题为：
 
 ```text
-/lidar_3d/points
+/scan
 ```
 
 消息类型为：
 
 ```text
-sensor_msgs/msg/PointCloud2
+sensor_msgs/msg/LaserScan
+```
+
+固定角度生成点云，不启动舵机：
+
+```bash
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=fixed_3d \
+  fixed_angle_deg:=135.0
+```
+
+舵机扫描生成 3D 点云：
+
+```bash
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
+  min_angle_deg:=75.0 \
+  max_angle_deg:=195.0
+```
+
+3D 模式下 RViz 中显示的话题为：
+
+```text
+/lidar_3d/points
 ```
 
 ## 常用启动参数
@@ -166,7 +213,9 @@ sensor_msgs/msg/PointCloud2
 默认使用 BOARD 编号 33：
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py pwm_pin:=33
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
+  pwm_pin:=33
 ```
 
 请根据 RDK 官方 PWM 文档确认当前板卡可用 PWM 管脚。
@@ -176,7 +225,9 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py pwm_pin:=3
 当前 25KG 数字舵机参数表标注工作频率为 `333Hz`，工程默认使用：
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py pwm_frequency_hz:=333.0
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
+  pwm_frequency_hz:=333.0
 ```
 
 如果当前 RDK 型号的硬件 PWM 不支持该频率，`Hobot.GPIO.PWM` 可能会初始化失败。
@@ -188,6 +239,7 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py pwm_freque
 
 ```bash
 ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
   control_mode:=duty \
   duty_min_percent:=16.0 \
   duty_center_percent:=50.0 \
@@ -212,6 +264,7 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
 
 ```bash
 ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
   min_angle_deg:=135.0 \
   max_angle_deg:=135.0
 ```
@@ -222,6 +275,7 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
 
 ```bash
 ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
   min_angle_deg:=35.0 \
   max_angle_deg:=235.0
 ```
@@ -230,6 +284,7 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
 
 ```bash
 ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
   min_angle_deg:=75.0 \
   max_angle_deg:=195.0
 ```
@@ -244,6 +299,7 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
 
 ```bash
 ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
   control_mode:=pulse \
   pulse_min_ms:=0.52 \
   pulse_max_ms:=2.52
@@ -254,13 +310,19 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
 例如以 270° 舵机中点附近为主，从 `75°` 扫到 `195°`：
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py min_angle_deg:=75 max_angle_deg:=195
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
+  min_angle_deg:=75 \
+  max_angle_deg:=195
 ```
 
 ### 扫描速度
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py duty_step_percent:=5.0 step_period_sec:=0.25
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
+  duty_step_percent:=5.0 \
+  step_period_sec:=0.25
 ```
 
 含义：
@@ -274,7 +336,11 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py duty_step_
 ### 点云密度
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py scan_stride:=2 max_points:=250000
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=fixed_3d \
+  fixed_angle_deg:=135.0 \
+  scan_stride:=2 \
+  max_points:=250000
 ```
 
 含义：
@@ -284,19 +350,31 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py scan_strid
 
 ### 不驱动舵机，只测试 RViz 点云链路
 
-如果不在 RDK 板子上，或者还没接舵机，可以使用 dry-run：
+如果不在 RDK 板子上，或者还没接舵机，优先使用固定角度模式：
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py dry_run:=true
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=fixed_3d \
+  fixed_angle_deg:=135.0
 ```
 
-此模式不会输出 PWM，只会发布模拟的舵机角度，用于检查 `/scan` 到 `/lidar_3d/points`
-的转换链路。
+此模式不会启动舵机节点，也不会输出 PWM，用于检查 `/scan` 到 `/lidar_3d/points`
+的转换链路。如果需要验证舵机角度话题到点云节点的链路，但不输出 PWM，可以用：
+
+```bash
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
+  dry_run:=true
+```
 
 ### 距离过滤范围
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py min_range_m:=0.10 max_range_m:=8.0
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=fixed_3d \
+  fixed_angle_deg:=135.0 \
+  min_range_m:=0.10 \
+  max_range_m:=8.0
 ```
 
 距离太近或太远的点会被丢弃，避免把噪声累积进三维点云。
@@ -367,13 +445,17 @@ servo_axis:=x
 `invert_servo_angle` 参数设置为 `true`：
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py invert_servo_angle:=true
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=servo_3d \
+  invert_servo_angle:=true
 ```
 
 如果雷达安装时本身有倾角，可以使用安装姿态补偿：
 
 ```bash
 ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=fixed_3d \
+  fixed_angle_deg:=135.0 \
   mount_roll_deg:=0.0 \
   mount_pitch_deg:=0.0 \
   mount_yaw_deg:=0.0
@@ -383,17 +465,26 @@ ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
 
 ### 1. RViz 中没有点云
 
+先确认当前启动模式是 `mode:=fixed_3d` 或 `mode:=servo_3d`。默认 `mode:=2d`
+只显示 `/scan`，不会发布 `/lidar_3d/points`。
+
 依次检查：
 
 ```bash
 ros2 topic hz /scan
-ros2 topic echo /servo/angle_deg
 ros2 topic hz /lidar_3d/points
 ```
 
 如果 `/scan` 没有数据，说明雷达或过滤节点没有工作。  
-如果 `/servo/angle_deg` 没有数据，说明舵机扫描节点没有工作。  
-如果前两个都有而 `/lidar_3d/points` 没有数据，检查距离过滤范围和节点日志。
+如果 `/scan` 有数据但 `/lidar_3d/points` 没有数据，检查距离过滤范围和节点日志。
+在 `mode:=servo_3d` 下还需要检查角度话题：
+
+```bash
+ros2 topic echo /servo/angle_deg
+```
+
+如果 `/servo/angle_deg` 没有数据，说明舵机扫描节点没有工作；可以先用
+`mode:=fixed_3d fixed_angle_deg:=135.0` 验证点云节点是否正常。
 
 ### 2. 舵机不动但角度话题有数据
 
@@ -414,5 +505,9 @@ ros2 topic hz /lidar_3d/points
 增大 `scan_stride` 或减小 `max_points`：
 
 ```bash
-ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py scan_stride:=4 max_points:=100000
+ros2 launch lidar_3d_reconstruction lidar_3d_reconstruction.launch.py \
+  mode:=fixed_3d \
+  fixed_angle_deg:=135.0 \
+  scan_stride:=4 \
+  max_points:=100000
 ```
